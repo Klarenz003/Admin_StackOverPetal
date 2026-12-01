@@ -15,6 +15,9 @@ interface Letter {
   sender: string
   message: string
   petal_messages: string[]
+  // Client-side copies of backgrounds.petal_labels / petal_artworks for editing.
+  petal_labels: string[]
+  petal_artworks: number[]
   memories: string[]
   angle_photos: string[]
   backgrounds?: Record<string, unknown>
@@ -81,6 +84,10 @@ const showQR = ref(false)
 const QR_LOGO_SRC = '/images/qrlogo.png'
 const PETAL_MESSAGE_LIMIT = 60
 const PETAL_COUNT = 6
+const PETAL_TITLE_LIMIT = 36
+// Must match the checkout modal and the letter page artwork order.
+const PETAL_ARTWORK_NAMES = ['Sun', 'Flower', 'Sparkles', 'Heart', 'Smile', 'Care']
+const DEFAULT_PETAL_TITLES = ['Their smile', 'Their kindness', 'Your favorite memory', 'What you admire', 'How they make you feel', 'A wish for them']
 const admin = useAdminStore()
 const auth = useAuthStore()
 const activeMarket = computed<'PH' | 'CA'>(() => admin.effectiveMarket)
@@ -176,10 +183,25 @@ function normalizePetalMessages(messages?: string[]) {
   return petals.slice(0, PETAL_COUNT).map(message => (message || '').slice(0, PETAL_MESSAGE_LIMIT))
 }
 
+function normalizePetalLabels(labels: unknown) {
+  const list = Array.isArray(labels) ? labels : []
+  return Array.from({ length: PETAL_COUNT }, (_, i) => String(list[i] ?? '').trim().slice(0, PETAL_TITLE_LIMIT))
+}
+
+function normalizePetalArtworks(artworks: unknown) {
+  const list = Array.isArray(artworks) ? artworks : []
+  return Array.from({ length: PETAL_COUNT }, (_, i) => {
+    const value = Number(list[i])
+    return Number.isInteger(value) && value >= 0 && value < PETAL_ARTWORK_NAMES.length ? value : i
+  })
+}
+
 function normalizeLetter(letter: Letter): Letter {
   return {
     ...letter,
     petal_messages: normalizePetalMessages(letter.petal_messages),
+    petal_labels: normalizePetalLabels(letter.backgrounds?.petal_labels),
+    petal_artworks: normalizePetalArtworks(letter.backgrounds?.petal_artworks),
     memories: Array.isArray(letter.memories) ? [...letter.memories] : [],
     angle_photos: Array.isArray(letter.angle_photos) ? [...letter.angle_photos] : [],
     music_url: letter.music_url || '',
@@ -292,6 +314,15 @@ function letterEdits(letter: Letter) {
     sender: letter.sender,
     message: letter.message,
     petal_messages: normalizePetalMessages(letter.petal_messages),
+    // Keep every other backgrounds key (bouquet choice, surprise, etc.).
+    backgrounds: {
+      ...(letter.backgrounds || {}),
+      // Same rule as checkout: a title equal to the default is stored blank,
+      // so the letter page shows the theme's own title for that petal.
+      petal_labels: normalizePetalLabels(letter.petal_labels)
+        .map((title, i) => title === DEFAULT_PETAL_TITLES[i] ? '' : title),
+      petal_artworks: normalizePetalArtworks(letter.petal_artworks),
+    },
     memories: letter.memories,
     angle_photos: letter.angle_photos,
     music_url: letter.music_url || '',
@@ -987,15 +1018,55 @@ watch(activeMarket, () => {
         </div>
         <div class="detail-field">
           <label>{{ selectedTheme.notes }}</label>
-          <div class="petals-edit">
-            <div v-for="(_, i) in activeLetter.petal_messages" :key="i" class="petal-edit-row">
-              <span class="petal-num">{{ i + 1 }}</span>
-              <input
-                v-model="activeLetter.petal_messages[i]"
-                :placeholder="`Petal ${i + 1}...`"
-                :maxlength="PETAL_MESSAGE_LIMIT"
-                @input="limitPetalMessage(i)"
-              />
+          <div class="petals-edit petals-edit--cards">
+            <div v-for="(_, i) in activeLetter.petal_messages" :key="i" class="petal-edit-card">
+              <div class="petal-edit-card__head">
+                <span class="petal-num">{{ i + 1 }}</span>
+                <input
+                  v-model="activeLetter.petal_labels[i]"
+                  class="petal-title-input"
+                  type="text"
+                  :maxlength="PETAL_TITLE_LIMIT"
+                  :placeholder="DEFAULT_PETAL_TITLES[i]"
+                  :aria-label="`Petal ${i + 1} title`"
+                />
+              </div>
+              <div class="petal-svg-options" role="radiogroup" :aria-label="`Petal ${i + 1} artwork`">
+                <button
+                  v-for="(name, iconIndex) in PETAL_ARTWORK_NAMES"
+                  :key="name"
+                  type="button"
+                  role="radio"
+                  class="petal-svg-option"
+                  :class="{ active: activeLetter.petal_artworks[i] === iconIndex }"
+                  :aria-checked="activeLetter.petal_artworks[i] === iconIndex"
+                  :aria-label="`Use ${name} artwork`"
+                  :title="name"
+                  @click="activeLetter.petal_artworks[i] = iconIndex"
+                >
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    <template v-if="iconIndex === 0">
+                      <circle cx="50" cy="50" r="16" fill="none"/><path d="M50 7v22M50 71v22M7 50h22m42 0h22M20 20l16 16m28 28 16 16M80 20 64 36M36 64 20 80"/>
+                    </template>
+                    <template v-else-if="iconIndex === 1"><path d="M50 88V48m0 12C29 59 19 45 21 29c17 0 27 10 29 31Zm0-13c20 0 30-11 29-26-17 0-27 10-29 26Z"/><path d="M50 48c-8-15-4-26 0-34 7 11 8 22 0 34Z"/></template>
+                    <template v-else-if="iconIndex === 2"><path d="M50 8v28M50 64v28M8 50h28M64 50h28M20 20l20 20m20 20 20 20M80 20 60 40M40 60 20 80"/><path d="M50 31c2 15 9 22 24 24-15 2-22 9-24 24-2-15-9-22-24-24 15-2 22-9 24-24Z"/></template>
+                    <template v-else-if="iconIndex === 3"><path d="M50 82C25 64 14 50 14 35c0-22 26-29 36-10 10-19 36-12 36 10 0 15-11 29-36 47Z"/></template>
+                    <template v-else-if="iconIndex === 4"><circle cx="50" cy="50" r="25" fill="none"/><path d="M39 46h1m20 0h1M40 61q10 9 20 0M24 25l-8-8m60 8 8-8M24 75l-8 8m60-8 8 8"/></template>
+                    <template v-else><path d="M14 55c10-14 20-15 36-3 16-12 26-11 36 3L65 78H35L14 55Z"/><path d="M50 52 38 66m12-14 12 14M18 28l6 5m58-5-6 5"/></template>
+                  </svg>
+                  <small>{{ name }}</small>
+                </button>
+              </div>
+              <div class="petal-edit-row">
+                <input
+                  v-model="activeLetter.petal_messages[i]"
+                  :placeholder="`Petal ${i + 1} message...`"
+                  :maxlength="PETAL_MESSAGE_LIMIT"
+                  :aria-label="`Petal ${i + 1} message`"
+                  @input="limitPetalMessage(i)"
+                />
+                <span class="petal-char-count">{{ activeLetter.petal_messages[i].length }}/{{ PETAL_MESSAGE_LIMIT }}</span>
+              </div>
             </div>
           </div>
         </div>
