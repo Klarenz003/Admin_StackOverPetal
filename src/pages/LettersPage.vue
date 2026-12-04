@@ -6,7 +6,7 @@ import { computed, ref, onMounted, watch } from 'vue'
 import { supabase } from '@/supabaseClient'
 import { useAdminStore } from '@/stores/admin'
 import { useAuthStore } from '@/stores/auth'
-import { LETTER_THEMES, normalizeTheme, getTheme, type LetterThemeId } from '@/utils/letterThemes'
+import { LETTER_THEMES, normalizeTheme, getTheme, isOriginalTheme, type LetterThemeId } from '@/utils/letterThemes'
 
 interface Letter {
   id: string
@@ -206,7 +206,7 @@ function normalizeLetter(letter: Letter): Letter {
     angle_photos: Array.isArray(letter.angle_photos) ? [...letter.angle_photos] : [],
     music_url: letter.music_url || '',
     bouquet_image_url: letter.bouquet_image_url || '',
-    letter_theme: normalizeTheme(letter.letter_theme),
+    letter_theme: normalizeTheme(letter.letter_theme, letter.template),
     sympathy_mode: letter.sympathy_mode === 'remembrance' ? 'remembrance' : 'support',
   }
 }
@@ -864,7 +864,7 @@ watch(activeMarket, () => {
               <p class="letter-order" v-else>Standalone letter</p>
               <p class="letter-order">Letter: <code>{{ letter.id.slice(0, 8) }}</code><template v-if="letter.orders?.phone"> · {{ letter.orders.phone }}</template></p>
               <p class="letter-order">Store: {{ letter.market_code === 'CA' ? 'Canada' : 'Philippines' }}</p>
-              <p class="letter-order">Theme: {{ getTheme(letter.letter_theme, letter.sympathy_mode).name }}</p>
+              <p class="letter-order">Theme: {{ getTheme(normalizeTheme(letter.letter_theme, letter.template), letter.sympathy_mode).name }}</p>
               <p class="letter-preview">{{ letter.message?.slice(0, 60) }}...</p>
             </div>
           </div>
@@ -954,7 +954,7 @@ watch(activeMarket, () => {
             <span>Replays <strong>{{ analyticsFor(activeLetter.id)?.replayed_views || 0 }}</strong></span>
           </div>
 
-          <p v-if="activeLetter.letter_theme" class="theme-analytics-note">This theme skips empty chapters. Feature totals above apply across all themes.</p>
+          <p v-if="!isOriginalTheme(activeLetter.letter_theme)" class="theme-analytics-note">This theme skips empty chapters. Feature totals above apply across all themes.</p>
           <div v-else class="letter-screen-journey">
             <div class="letter-screen-journey-title">
               <h4>Page Journey</h4>
@@ -984,7 +984,7 @@ watch(activeMarket, () => {
         <p class="theme-help">Choose the design the recipient will see when they open this letter.</p>
         <fieldset class="theme-choices" :disabled="saving || publishing">
           <legend class="theme-legend">Occasion</legend>
-          <label v-for="theme in LETTER_THEMES" :key="theme.id || 'classic'" class="theme-choice" :style="{ '--theme-ink': theme.ink, '--theme-paper': theme.paper }">
+          <label v-for="theme in LETTER_THEMES" :key="theme.id" class="theme-choice" :style="{ '--theme-ink': theme.ink, '--theme-paper': theme.paper }">
             <input v-model="activeLetter.letter_theme" type="radio" name="admin-letter-theme" :value="theme.id" />
             <span><strong>{{ theme.name }}</strong><small>{{ theme.description }}</small></span>
           </label>
@@ -1018,7 +1018,20 @@ watch(activeMarket, () => {
         </div>
         <div class="detail-field">
           <label>{{ selectedTheme.notes }}</label>
-          <div class="petals-edit petals-edit--cards">
+          <!-- Classic (original) shows only the messages: no titles, no artwork. -->
+          <div v-if="isOriginalTheme(activeLetter.letter_theme)" class="petals-edit">
+            <div v-for="(_, i) in activeLetter.petal_messages" :key="i" class="petal-edit-row">
+              <span class="petal-num">{{ i + 1 }}</span>
+              <input
+                v-model="activeLetter.petal_messages[i]"
+                :placeholder="`Petal ${i + 1}...`"
+                :maxlength="PETAL_MESSAGE_LIMIT"
+                :aria-label="`Petal ${i + 1} message`"
+                @input="limitPetalMessage(i)"
+              />
+            </div>
+          </div>
+          <div v-else class="petals-edit petals-edit--cards">
             <div v-for="(_, i) in activeLetter.petal_messages" :key="i" class="petal-edit-card">
               <div class="petal-edit-card__head">
                 <span class="petal-num">{{ i + 1 }}</span>
